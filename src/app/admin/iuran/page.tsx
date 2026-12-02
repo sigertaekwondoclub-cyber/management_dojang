@@ -7,6 +7,8 @@ import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { Input } from '@/components/ui/Input'
+import { useFeedback } from '@/components/ui/FeedbackProvider'
+import { getJakartaDateParts } from '@/lib/utils'
 import type { Iuran } from '@/lib/types'
 
 type StatusBayar = 'belum_bayar' | 'menunggu_verifikasi' | 'lunas' | 'ditolak'
@@ -37,17 +39,43 @@ function formatRupiah(n: number) {
 }
 
 export default function AdminIuranPage() {
-  const now = new Date()
+  const { month: initMonth, year: initYear } = getJakartaDateParts()
+  const { toast } = useFeedback()
 
-  const [filterBulan, setFilterBulan] = useState(String(now.getMonth() + 1).padStart(2, '0'))
-  const [filterTahun, setFilterTahun] = useState(String(now.getFullYear()))
+  const [filterBulan, setFilterBulan] = useState(String(initMonth).padStart(2, '0'))
+  const [filterTahun, setFilterTahun] = useState(String(initYear))
   const [filterStatus, setFilterStatus] = useState<string>('semua')
+  const [urlReady, setUrlReady] = useState(false)
 
   const [iuranList, setIuranList] = useState<IuranWithSiswa[]>([])
   const [loading, setLoading] = useState(true)
   const [actionLoading, setActionLoading] = useState<string | null>(null)
   const [buktiUrl, setBuktiUrl] = useState<Record<string, string>>({})
   const [catatan, setCatatan] = useState<Record<string, string>>({})
+
+  // Queue Verifikasi Beruntun
+  const [queueOpen, setQueueOpen] = useState(false)
+  const [queueRejectNote, setQueueRejectNote] = useState('')
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const b = params.get('bulan')
+    const t = params.get('tahun')
+    const s = params.get('status')
+    if (b && /^\d{1,2}$/.test(b)) setFilterBulan(b.padStart(2, '0'))
+    if (t && /^\d{4}$/.test(t)) setFilterTahun(t)
+    if (s) setFilterStatus(s)
+    setUrlReady(true)
+  }, [])
+
+  useEffect(() => {
+    if (!urlReady) return
+    const params = new URLSearchParams()
+    params.set('bulan', filterBulan)
+    params.set('tahun', filterTahun)
+    if (filterStatus !== 'semua') params.set('status', filterStatus)
+    window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`)
+  }, [filterBulan, filterTahun, filterStatus, urlReady])
 
   // Edit nominal state
   const [editingNominalId, setEditingNominalId] = useState<string | null>(null)
@@ -125,7 +153,7 @@ export default function AdminIuranPage() {
     setActionLoading(id)
     const { error } = await supabase.from('iuran').update({ nominal: newNominal }).eq('id', id)
     if (error) {
-      alert('Gagal menyesuaikan nominal: ' + error.message)
+      toast('Gagal menyesuaikan nominal: ' + error.message, 'error')
     } else {
       showToast(`✅ Nominal tagihan berhasil disesuaikan ke ${formatRupiah(newNominal)}`)
       await fetchIuran()
@@ -136,13 +164,13 @@ export default function AdminIuranPage() {
   const handleSaveCustomNominal = async (id: string) => {
     const num = parseInt(editingNominalVal.replace(/\D/g, ''))
     if (isNaN(num) || num < 0) {
-      alert('Masukkan nominal yang valid')
+      toast('Masukkan nominal yang valid', 'error')
       return
     }
     setActionLoading(id)
     const { error } = await supabase.from('iuran').update({ nominal: num }).eq('id', id)
     if (error) {
-      alert('Gagal mengubah nominal: ' + error.message)
+      toast('Gagal mengubah nominal: ' + error.message, 'error')
     } else {
       showToast(`✅ Nominal tagihan berhasil diperbarui ke ${formatRupiah(num)}`)
       setEditingNominalId(null)
@@ -150,6 +178,16 @@ export default function AdminIuranPage() {
     }
     setActionLoading(null)
   }
+
+  const pendingVerifList = iuranList.filter(i => i.status_bayar === 'menunggu_verifikasi')
+  const currentQueueItem = pendingVerifList[0] || null
+
+  useEffect(() => {
+    if (queueOpen && currentQueueItem?.bukti_transfer_url) {
+      getBuktiUrl(currentQueueItem.id, currentQueueItem.bukti_transfer_url)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queueOpen, currentQueueItem?.id])
 
   // Mismatched items (unpaid bills where nominal doesn't match active program tariff)
   const mismatchedItems = iuranList.filter(i => {
@@ -263,6 +301,17 @@ export default function AdminIuranPage() {
           <Button variant="secondary" onClick={fetchIuran} disabled={loading}>
             {loading ? 'Memuat...' : '🔍 Terapkan'}
           </Button>
+          {pendingVerifList.length > 0 && (
+            <Button
+              variant="primary"
+              onClick={() => {
+                setQueueRejectNote('')
+                setQueueOpen(true)
+              }}
+            >
+              ⚡ Verifikasi Beruntun ({pendingVerifList.length})
+            </Button>
+          )}
         </div>
       </Card>
 
@@ -426,6 +475,110 @@ export default function AdminIuranPage() {
           })
         )}
       </div>
+      {/* Modal Verifikasi Beruntun */}
+      {queueOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-dark/65 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={e => e.target === e.currentTarget && setQueueOpen(false)}
+        >
+          <div className="w-full max-w-2xl bg-white border-[4px] border-dark rounded-2xl shadow-[8px_8px_0px_#1E2A38] p-6 flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b-2 border-dark/15 pb-3">
+              <div>
+                <h3 className="font-pixel text-base text-dark">⚡ Antrean Verifikasi Cepat</h3>
+                <p className="text-xs font-sans text-dark/60">Sisa {pendingVerifList.length} bukti transfer menunggu verifikasi</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQueueOpen(false)}
+                className="px-2.5 py-1 border-2 border-dark rounded-lg text-xs font-bold hover:bg-background"
+              >
+                ✕ Tutup
+              </button>
+            </div>
+
+            {!currentQueueItem ? (
+              <div className="py-10 text-center font-sans">
+                <div className="text-4xl mb-2">🎉</div>
+                <p className="font-bold text-dark">Semua bukti transfer pada periode ini sudah diverifikasi!</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                <div className="border-2 border-dark rounded-xl bg-background p-2 flex items-center justify-center min-h-[220px]">
+                  {currentQueueItem.bukti_transfer_url ? (
+                    buktiUrl[currentQueueItem.id] ? (
+                      <img
+                        src={buktiUrl[currentQueueItem.id]}
+                        alt="Bukti transfer"
+                        className="max-h-72 w-auto object-contain rounded-lg"
+                      />
+                    ) : (
+                      <span className="text-xs font-sans text-dark/50 animate-pulse">Memuat gambar bukti...</span>
+                    )
+                  ) : (
+                    <span className="text-xs font-sans text-dark/50">Tidak ada file bukti</span>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-3">
+                  <div>
+                    <div className="text-xs text-dark/50 font-sans">Nama Siswa</div>
+                    <div className="text-lg font-bold font-sans text-dark">{currentQueueItem.siswa?.nama || '-'}</div>
+                    <div className="text-xs text-dark/70 font-sans">
+                      {currentQueueItem.siswa?.program_kelas?.nama_program || 'Umum'}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-primary/15 border-2 border-dark">
+                    <div className="text-xs text-dark/60 font-sans">Nominal Tagihan</div>
+                    <div className="text-xl font-bold font-sans text-dark">{formatRupiah(currentQueueItem.nominal)}</div>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-xs font-bold text-dark font-sans">Catatan (jika ditolak)</label>
+                    <input
+                      type="text"
+                      value={queueRejectNote}
+                      onChange={e => setQueueRejectNote(e.target.value)}
+                      placeholder="Contoh: Nominal tidak sesuai / gambar buram"
+                      className="border-2 border-dark rounded-xl px-3 py-2 text-xs font-sans bg-white"
+                    />
+                  </div>
+                  <div className="flex gap-2 pt-2">
+                    <Button
+                      variant="primary"
+                      className="flex-1 text-xs py-2.5"
+                      disabled={actionLoading === currentQueueItem.id}
+                      onClick={async () => {
+                        await handleApprove(currentQueueItem.id)
+                        toast(`✅ ${currentQueueItem.siswa?.nama || 'Tagihan'} disetujui`, 'success')
+                        setQueueRejectNote('')
+                      }}
+                    >
+                      ✅ Setujui & Lanjut
+                    </Button>
+                    <Button
+                      variant="accent"
+                      className="flex-1 text-xs py-2.5"
+                      disabled={actionLoading === currentQueueItem.id}
+                      onClick={async () => {
+                        setActionLoading(currentQueueItem.id)
+                        await supabase.from('iuran').update({
+                          status_bayar: 'ditolak',
+                          catatan: queueRejectNote.trim() || 'Bukti transfer tidak valid',
+                        }).eq('id', currentQueueItem.id)
+                        await fetchIuran()
+                        setActionLoading(null)
+                        toast(`❌ ${currentQueueItem.siswa?.nama || 'Tagihan'} ditolak`, 'info')
+                        setQueueRejectNote('')
+                      }}
+                    >
+                      ❌ Tolak & Lanjut
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

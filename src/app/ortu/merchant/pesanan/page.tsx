@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
+import { useFeedback } from '@/components/ui/FeedbackProvider'
 import { uploadBuktiTransferMerchantAction, batalkanPesananMerchantAction, getOrtuPesananAction } from '@/app/ortu/merchant/actions'
 import type { PesananMerchant, StatusPesanan } from '@/lib/types'
 
@@ -36,6 +37,7 @@ export default function OrtuPesananMerchantPage() {
   const [cancelling, setCancelling] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
+  const { toast, confirm } = useFeedback()
 
   // State Rekening Pembayaran
   const [bankInfo, setBankInfo] = useState({
@@ -97,7 +99,13 @@ export default function OrtuPesananMerchantPage() {
 
   const handleBatalkan = async () => {
     if (!selected) return
-    if (!confirm('Apakah Anda yakin ingin membatalkan pesanan ini? Stok produk akan dikembalikan.')) return
+    const ok = await confirm({
+      title: 'Batalkan Pesanan',
+      message: 'Apakah Anda yakin ingin membatalkan pesanan ini? Stok produk akan dikembalikan.',
+      confirmLabel: 'Ya, Batalkan',
+      variant: 'accent',
+    })
+    if (!ok) return
 
     setCancelling(true)
     setError(null)
@@ -112,6 +120,7 @@ export default function OrtuPesananMerchantPage() {
 
     setCancelling(false)
     setSelected(null)
+    toast('Pesanan berhasil dibatalkan dan stok dikembalikan.', 'success')
     fetchPesanan()
   }
 

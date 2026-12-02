@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
+import { useFeedback } from '@/components/ui/FeedbackProvider'
 import type { Siswa, UjianSabuk } from '@/lib/types'
 
 const BELT_ORDER = ['Putih', 'Kuning', 'Kuning Strip', 'Hijau', 'Hijau Strip', 'Biru', 'Biru Strip', 'Merah', 'Merah Strip 1', 'Merah Strip 2', 'Hitam']
@@ -21,6 +22,7 @@ export default function AdminUjianSabukPage() {
   const [ujianList, setUjianList] = useState<UjianSabuk[]>([])
   const [siswaList, setSiswaList] = useState<Siswa[]>([])
   const [loading, setLoading] = useState(true)
+  const { toast, confirm } = useFeedback()
 
   // Form jadwal baru
   const [isFormOpen, setIsFormOpen] = useState(false)
@@ -149,11 +151,18 @@ export default function AdminUjianSabukPage() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm('Apakah Anda yakin ingin menghapus jadwal ujian ini?')) return
+    const ok = await confirm({
+      title: 'Hapus Jadwal Ujian',
+      message: 'Apakah Anda yakin ingin menghapus jadwal ujian ini?',
+      confirmLabel: 'Hapus',
+      variant: 'accent',
+    })
+    if (!ok) return
     const { error } = await supabase.from('ujian_sabuk').delete().eq('id', id)
     if (error) {
-      alert('Gagal menghapus ujian: ' + error.message)
+      toast('Gagal menghapus ujian: ' + error.message, 'error')
     } else {
+      toast('Jadwal ujian berhasil dihapus.', 'success')
       await fetchData()
     }
   }

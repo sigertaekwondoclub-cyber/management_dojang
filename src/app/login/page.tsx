@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/Input'
 export default function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   
@@ -56,7 +57,18 @@ export default function LoginPage() {
         }
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Terjadi kesalahan saat login.'
+      const raw = err instanceof Error ? err.message : ''
+      const lower = raw.toLowerCase()
+      let message = 'Terjadi kesalahan saat login. Silakan coba lagi.'
+      if (lower.includes('invalid login credentials')) {
+        message = 'Email atau password salah. Periksa kembali atau hubungi admin jika lupa password.'
+      } else if (lower.includes('email not confirmed')) {
+        message = 'Email belum terkonfirmasi. Hubungi admin club untuk aktivasi akun.'
+      } else if (lower.includes('too many requests') || lower.includes('rate limit')) {
+        message = 'Terlalu banyak percobaan login. Tunggu beberapa saat lalu coba lagi.'
+      } else if (raw) {
+        message = raw
+      }
       setError(message)
     } finally {
       setLoading(false)
@@ -109,14 +121,25 @@ export default function LoginPage() {
             required 
             placeholder="nama@email.com"
           />
-          <Input 
-            label="Password" 
-            type="password" 
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required 
-            placeholder="••••••••"
-          />
+          <div className="relative">
+            <Input 
+              label="Password" 
+              type={showPassword ? 'text' : 'password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required 
+              placeholder="••••••••"
+              className="pr-12"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(prev => !prev)}
+              className="absolute right-3 bottom-2.5 text-xs font-bold font-sans px-2 py-1 rounded-lg bg-background border border-dark/20 text-dark/70 hover:text-dark"
+              title={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+            >
+              {showPassword ? '🙈' : '👁️'}
+            </button>
+          </div>
           <Button type="submit" variant="primary" disabled={loading} className="mt-4">
             {loading ? 'Memproses...' : 'Masuk'}
           </Button>

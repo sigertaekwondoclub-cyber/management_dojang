@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
+import { useFeedback } from '@/components/ui/FeedbackProvider'
 import type { Pelatih } from '@/lib/types'
 
 const supabase = createClient()
@@ -21,6 +22,7 @@ const ROLE_OPTIONS = [
 export default function PelatihAdminPage() {
   const [pelatihList, setPelatihList] = useState<Pelatih[]>([])
   const [loading, setLoading] = useState(true)
+  const { toast, confirm } = useFeedback()
 
   // Form State
   const [isFormOpen, setIsFormOpen] = useState(false)
@@ -133,12 +135,19 @@ export default function PelatihAdminPage() {
   }
 
   const handleDelete = async (id: string, nama: string) => {
-    if (!window.confirm(`Apakah Anda yakin ingin menghapus pelatih ${nama}? Data terkait absensi dan honor mungkin terpengaruh.`)) return
-    
+    const ok = await confirm({
+      title: 'Hapus Data Pelatih',
+      message: `Apakah Anda yakin ingin menghapus pelatih ${nama}? Data terkait absensi dan honor mungkin terpengaruh.`,
+      confirmLabel: 'Hapus',
+      variant: 'accent',
+    })
+    if (!ok) return
+
     const { error } = await supabase.from('pelatih').delete().eq('id', id)
     if (error) {
-      alert('Gagal menghapus pelatih: ' + error.message)
+      toast('Gagal menghapus pelatih: ' + error.message, 'error')
     } else {
+      toast(`Pelatih ${nama} berhasil dihapus.`, 'success')
       await fetchPelatih()
     }
   }

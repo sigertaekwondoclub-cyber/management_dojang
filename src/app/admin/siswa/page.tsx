@@ -1,12 +1,13 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useMemo } from 'react'
 import { createClient } from '@/lib/supabase/client'
 const supabase = createClient()
 import { Card } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
+import { useFeedback } from '@/components/ui/FeedbackProvider'
 import { sanitizeFokusPrestasi } from '@/lib/absensi'
 import type { Siswa } from '@/lib/types'
 
@@ -16,6 +17,45 @@ export default function SiswaAdminPage() {
   const [siswaList, setSiswaList] = useState<Siswa[]>([])
   const [programList, setProgramList] = useState<{id: string, nama_program: string, biaya_bulanan: number}[]>([])
   const [loading, setLoading] = useState(true)
+  const { toast, confirm } = useFeedback()
+
+  // Search & Filter (sinkron dengan URL ?q=...)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [filterSabuk, setFilterSabuk] = useState('Semua')
+  const [filterStatus, setFilterStatus] = useState<'semua' | 'aktif' | 'nonaktif'>('semua')
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const q = params.get('q')
+    const s = params.get('sabuk')
+    const st = params.get('status')
+    if (q) setSearchQuery(q)
+    if (s) setFilterSabuk(s)
+    if (st === 'aktif' || st === 'nonaktif' || st === 'semua') setFilterStatus(st)
+  }, [])
+
+  useEffect(() => {
+    const params = new URLSearchParams()
+    if (searchQuery.trim()) params.set('q', searchQuery.trim())
+    if (filterSabuk !== 'Semua') params.set('sabuk', filterSabuk)
+    if (filterStatus !== 'semua') params.set('status', filterStatus)
+    const qs = params.toString()
+    const newUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname
+    window.history.replaceState(null, '', newUrl)
+  }, [searchQuery, filterSabuk, filterStatus])
+
+  const filteredSiswa = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return siswaList.filter(s => {
+      if (q && !s.nama.toLowerCase().includes(q) && !(s.no_hp_ortu || '').includes(q) && !(s.no_reg_sertifikat || '').toLowerCase().includes(q)) {
+        return false
+      }
+      if (filterSabuk !== 'Semua' && s.sabuk_saat_ini !== filterSabuk) return false
+      if (filterStatus === 'aktif' && !s.status_aktif) return false
+      if (filterStatus === 'nonaktif' && s.status_aktif) return false
+      return true
+    })
+  }, [siswaList, searchQuery, filterSabuk, filterStatus])
 
   // Form State
   const [isFormOpen, setIsFormOpen] = useState(false)
@@ -191,12 +231,19 @@ export default function SiswaAdminPage() {
   }
 
   const handleDelete = async (id: string, nama: string) => {
-    if (!window.confirm(`Apakah Anda yakin ingin menghapus data siswa ${nama}? Data terkait seperti iuran dan riwayat ujian juga akan ikut terhapus.`)) return
-    
+    const ok = await confirm({
+      title: 'Hapus Data Siswa',
+      message: `Apakah Anda yakin ingin menghapus data siswa ${nama}? Data terkait seperti iuran dan riwayat ujian juga akan ikut terhapus.`,
+      confirmLabel: 'Hapus',
+      variant: 'accent',
+    })
+    if (!ok) return
+
     const { error } = await supabase.from('siswa').delete().eq('id', id)
     if (error) {
-      alert('Gagal menghapus data: ' + error.message)
+      toast('Gagal menghapus data: ' + error.message, 'error')
     } else {
+      toast(`Data siswa ${nama} berhasil dihapus.`, 'success')
       await fetchData()
     }
   }
@@ -400,6 +447,43 @@ export default function SiswaAdminPage() {
         </Card>
       )}
 
+      {/* Search & Filter Bar */}
+      <Card className="p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={e => setSearchQuery(e.target.value)}
+          placeholder="🔍 Cari nama siswa, no HP ortu, atau no reg..."
+          className="flex-1 border-2 border-dark rounded-xl px-3 py-2 text-sm font-sans bg-white text-dark focus:outline-none focus:ring-2 focus:ring-primary"
+        />
+        <select
+          value={filterSabuk}
+          onChange={e => setFilterSabuk(e.target.value)}
+          className="border-2 border-dark rounded-xl px-3 py-2 text-sm font-sans bg-white text-dark"
+        >
+          <option value="Semua">Semua Sabuk</option>
+          {SABUK_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <select
+          value={filterStatus}
+          onChange={e => setFilterStatus(e.target.value as 'semua' | 'aktif' | 'nonaktif')}
+          className="border-2 border-dark rounded-xl px-3 py-2 text-sm font-sans bg-white text-dark"
+        >
+          <option value="semua">Semua Status</option>
+          <option value="aktif">Aktif</option>
+          <option value="nonaktif">Nonaktif</option>
+        </select>
+        {(searchQuery || filterSabuk !== 'Semua' || filterStatus !== 'semua') && (
+          <button
+            type="button"
+            onClick={() => { setSearchQuery(''); setFilterSabuk('Semua'); setFilterStatus('semua') }}
+            className="text-xs font-bold text-accent underline px-2"
+          >
+            Reset
+          </button>
+        )}
+      </Card>
+
       <Card className="overflow-x-auto p-0">
         {loading ? (
           <p className="p-8 text-center text-dark/50 font-sans">Memuat data...</p>
@@ -418,7 +502,7 @@ export default function SiswaAdminPage() {
               </tr>
             </thead>
             <tbody>
-              {siswaList.map((item, i) => {
+              {filteredSiswa.map((item, i) => {
                 const umur = new Date().getFullYear() - new Date(item.tgl_lahir).getFullYear()
                 return (
                   <tr key={item.id} className="border-b border-dark/10 hover:bg-background transition-colors">

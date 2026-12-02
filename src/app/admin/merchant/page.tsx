@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { Input } from '@/components/ui/Input'
+import { useFeedback } from '@/components/ui/FeedbackProvider'
 import type { ProdukMerchant, KategoriMerchant } from '@/lib/types'
 import { formatRupiah } from '@/lib/utils'
 
@@ -27,6 +28,7 @@ export default function AdminMerchantPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
+  const { toast, confirm } = useFeedback()
 
   const fetchProduk = useCallback(async () => {
     setLoading(true)
@@ -68,7 +70,7 @@ export default function AdminMerchantPage() {
     setTogglingId(p.id)
     const { error } = await supabase.from('produk_merchant').update({ status_aktif: !p.status_aktif }).eq('id', p.id)
     if (error) {
-      alert('Gagal mengubah status produk: ' + error.message)
+      toast('Gagal mengubah status produk: ' + error.message, 'error')
     } else {
       await fetchProduk()
     }
@@ -76,16 +78,23 @@ export default function AdminMerchantPage() {
   }
 
   const hapusProduk = async (id: string) => {
-    if (!confirm('Hapus produk ini? Aksi ini tidak bisa dibatalkan.')) return
+    const ok = await confirm({
+      title: 'Hapus Produk',
+      message: 'Hapus produk ini? Aksi ini tidak bisa dibatalkan.',
+      confirmLabel: 'Hapus',
+      variant: 'accent',
+    })
+    if (!ok) return
     const { error } = await supabase.from('produk_merchant').delete().eq('id', id)
     if (error) {
       if (error.code === '23503') {
-        alert('Produk ini tidak dapat dihapus karena sudah memiliki riwayat pesanan. Anda dapat menonaktifkan produk ini agar tidak muncul di katalog toko.')
+        toast('Produk tidak dapat dihapus karena sudah memiliki riwayat pesanan. Nonaktifkan saja produk ini.', 'error')
       } else {
-        alert('Gagal menghapus produk: ' + error.message)
+        toast('Gagal menghapus produk: ' + error.message, 'error')
       }
       return
     }
+    toast('Produk berhasil dihapus.', 'success')
     fetchProduk()
   }
 

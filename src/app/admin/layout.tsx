@@ -67,6 +67,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
           <h2 className="text-base font-pixel text-dark leading-tight">Admin Panel</h2>
         </div>
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event('open-command-palette'))}
+          className="px-2.5 py-1.5 rounded-xl border-2 border-dark bg-background text-xs font-sans font-bold text-dark hover:bg-primary/20 transition-colors"
+          title="Cari Cepat"
+        >
+          🔍 Cari
+        </button>
       </header>
 
       {/* DESKTOP SIDEBAR */}

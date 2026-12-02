@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Baloo_2, Inter, Pixelify_Sans } from "next/font/google";
+import { FeedbackProvider } from "@/components/ui/FeedbackProvider";
 import "./globals.css";
 
 const baloo2 = Baloo_2({
@@ -42,7 +43,7 @@ export default function RootLayout({
       <body
         className={`${inter.variable} ${baloo2.variable} ${pixelify.variable} font-sans bg-background text-dark antialiased min-h-screen`}
       >
-        {children}
+        <FeedbackProvider>{children}</FeedbackProvider>
       </body>
     </html>
   );
