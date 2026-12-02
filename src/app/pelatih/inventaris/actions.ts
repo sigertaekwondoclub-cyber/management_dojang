@@ -1,7 +1,7 @@
 'use server'
 
-import { createClient } from '@supabase/supabase-js'
 import { revalidatePath } from 'next/cache'
+import { getSupabaseAdmin } from '@/lib/supabase/admin'
 import { requirePelatih } from '@/lib/auth-guard'
 import type {
   InventarisBarang,
@@ -10,10 +10,7 @@ import type {
   KategoriInventaris,
 } from '@/lib/types'
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
+const supabaseAdmin = getSupabaseAdmin()
 
 /**
  * Mengambil data inventaris untuk portal pelatih:
@@ -129,17 +126,21 @@ export async function ajukanPinjamPelatih(data: AjukanPinjamPelatihInput) {
       )
     }
 
-    // 1. Naikkan stok_dipinjam
-    const { error: uErr } = await supabaseAdmin
+    // 1. Naikkan stok_dipinjam dengan optimistic concurrency check
+    const currentStokDipinjam = barang.stok_dipinjam || 0
+    const { data: updatedBarang, error: uErr } = await supabaseAdmin
       .from('inventaris_barang')
       .update({
-        stok_dipinjam: (barang.stok_dipinjam || 0) + jumlah,
+        stok_dipinjam: currentStokDipinjam + jumlah,
         updated_at: new Date().toISOString(),
       })
       .eq('id', data.barang_id)
+      .eq('stok_dipinjam', currentStokDipinjam)
+      .select('id')
+      .maybeSingle()
 
-    if (uErr) {
-      throw new Error('Gagal memperbarui stok pinjam alat: ' + uErr.message)
+    if (uErr || !updatedBarang) {
+      throw new Error(uErr ? 'Gagal memperbarui stok pinjam alat: ' + uErr.message : 'Stok alat baru saja berubah, silakan coba lagi')
     }
 
     // 2. Insert ke inventaris_peminjaman

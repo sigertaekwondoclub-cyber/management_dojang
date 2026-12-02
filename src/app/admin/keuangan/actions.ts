@@ -1,13 +1,10 @@
 'use server'
 
-import { createClient } from '@supabase/supabase-js'
+import { getSupabaseAdmin } from '@/lib/supabase/admin'
 import { requireAdmin } from '@/lib/auth-guard'
 import type { RekonsiliasiBank } from '@/lib/types'
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
+const supabaseAdmin = getSupabaseAdmin()
 
 /**
  * Toggle status rekonsiliasi per transaksi di keuangan_club, iuran, atau payroll_details
@@ -32,7 +29,7 @@ export async function toggleReconcileStatus(transaksiId: string, newStatus: bool
 
       if (error) {
         console.warn('Gagal update is_reconciled iuran:', error.message)
-        return { success: true, fallback: true, message: error.message }
+        return { success: false, message: error.message }
       }
       return { success: true }
     }
@@ -50,7 +47,7 @@ export async function toggleReconcileStatus(transaksiId: string, newStatus: bool
 
       if (error) {
         console.warn('Gagal update is_reconciled payroll_details:', error.message)
-        return { success: true, fallback: true, message: error.message }
+        return { success: false, message: error.message }
       }
       return { success: true }
     }
@@ -70,8 +67,8 @@ export async function toggleReconcileStatus(transaksiId: string, newStatus: bool
       .eq('id', transaksiId)
 
     if (error) {
-      console.warn('Gagal update is_reconciled (mungkin kolom belum dimigrasi di DB):', error.message)
-      return { success: true, fallback: true, message: error.message }
+      console.warn('Gagal update is_reconciled keuangan_club:', error.message)
+      return { success: false, message: error.message }
     }
 
     return { success: true }
@@ -126,7 +123,7 @@ export async function bulkMarkReconciled(transaksiIds: string[]) {
     const hasError = results.some(r => r?.error)
     if (hasError) {
       console.warn('Sebagian bulk update is_reconciled gagal')
-      return { success: true, fallback: true }
+      return { success: false, message: 'Sebagian transaksi gagal diperbarui di database' }
     }
 
     return { success: true }

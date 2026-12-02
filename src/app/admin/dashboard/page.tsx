@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Card } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
-import { formatRupiah } from '@/lib/utils'
+import { formatRupiah, getJakartaDateParts } from '@/lib/utils'
 import Link from 'next/link'
 import { getAdminDashboardMerchantStatsAction } from '@/app/ortu/merchant/actions'
 
@@ -44,12 +44,7 @@ export default function AdminDashboardPage() {
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true)
-    const now = new Date()
-    const bulan = now.getMonth() + 1
-    const tahun = now.getFullYear()
-    const today = now.toISOString().split('T')[0]
-    const bulanStr = String(bulan).padStart(2, '0')
-    const startBulan = `${tahun}-${bulanStr}-01`
+    const { month: bulan, year: tahun, isoDate: today, startOfMonth: startBulan } = getJakartaDateParts()
 
     // Ambil payroll_run bulan ini untuk kalkulasi honor pelatih
     const payrollRunResult = await supabase

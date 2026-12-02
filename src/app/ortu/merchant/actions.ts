@@ -1,15 +1,12 @@
 'use server'
 
 import { createClient as createServerClient } from '@/lib/supabase/server'
-import { createClient } from '@supabase/supabase-js'
+import { getSupabaseAdmin } from '@/lib/supabase/admin'
 import { requireOrtu } from '@/lib/auth-guard'
 import { verifyChildBelongsToParent } from '@/lib/auth-guard'
 import type { PesananMerchant, StatusPesanan } from '@/lib/types'
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
+const supabaseAdmin = getSupabaseAdmin()
 
 const ALLOWED_UPLOAD_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
 const MAX_UPLOAD_SIZE = 5 * 1024 * 1024 // 5 MB
@@ -137,18 +134,36 @@ export async function checkoutMerchantAction(payload: CheckoutRequest): Promise<
       return { success: false, message: 'Gagal mencatat rincian pesanan: ' + itemsErr.message }
     }
 
-    // 6. Potong stok produk_varian
+    // 6. Potong stok produk_varian secara kondisional (cegah race condition / overselling)
+    const decrementedItems: { varianId: string; prevStok: number; qty: number }[] = []
     for (const item of serverItems) {
       const v = variantMap.get(item.varianId)!
-      const newStok = Math.max(0, v.stok - item.qty)
-      const { error: updateStokErr } = await supabaseAdmin
+      const newStok = v.stok - item.qty
+      const { data: updatedVar, error: updateStokErr } = await supabaseAdmin
         .from('produk_varian')
         .update({ stok: newStok })
         .eq('id', item.varianId)
+        .eq('stok', v.stok)
+        .gte('stok', item.qty)
+        .select('id')
+        .maybeSingle()
 
-      if (updateStokErr) {
-        console.error('Gagal update stok varian:', item.varianId, updateStokErr)
+      if (updateStokErr || !updatedVar) {
+        // Rollback stok item yang sudah terlanjur dipotong + hapus pesanan
+        for (const dec of decrementedItems) {
+          await supabaseAdmin
+            .from('produk_varian')
+            .update({ stok: dec.prevStok })
+            .eq('id', dec.varianId)
+        }
+        await supabaseAdmin.from('pesanan_item').delete().eq('pesanan_id', pesanan.id)
+        await supabaseAdmin.from('pesanan_merchant').delete().eq('id', pesanan.id)
+        return {
+          success: false,
+          message: 'Stok produk berubah saat checkout. Silakan muat ulang halaman dan coba lagi.'
+        }
       }
+      decrementedItems.push({ varianId: item.varianId, prevStok: v.stok, qty: item.qty })
     }
 
     return {

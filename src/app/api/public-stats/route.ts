@@ -1,18 +1,13 @@
-import { createClient } from '@supabase/supabase-js'
+import { getSupabaseAdmin } from '@/lib/supabase/admin'
+import { getJakartaDateParts } from '@/lib/utils'
 import { NextResponse } from 'next/server'
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
+export const revalidate = 60
+
+const supabaseAdmin = getSupabaseAdmin()
 
 export async function GET() {
-  const now = new Date()
-  const bul = now.getMonth() + 1
-  const tah = now.getFullYear()
-  const lastDay = new Date(tah, bul, 0).getDate()
-  const startTgl = `${tah}-${String(bul).padStart(2, '0')}-01`
-  const endTgl = `${tah}-${String(bul).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+  const { month: bul, year: tah, startOfMonth: startTgl, endOfMonth: endTgl } = getJakartaDateParts()
 
   const [siswaRes, pelatihRes, absensiRes] = await Promise.all([
     supabaseAdmin
@@ -53,11 +48,18 @@ export async function GET() {
     .sort((a, b) => b.totalHadir - a.totalHadir)
     .slice(0, 5)
 
-  return NextResponse.json({
-    siswaAktif: siswaRes.count ?? 0,
-    pelatihAktif: pelatihRes.count ?? 0,
-    topDisiplin,
-    periodeBulan: bul,
-    periodeTahun: tah,
-  })
+  return NextResponse.json(
+    {
+      siswaAktif: siswaRes.count ?? 0,
+      pelatihAktif: pelatihRes.count ?? 0,
+      topDisiplin,
+      periodeBulan: bul,
+      periodeTahun: tah,
+    },
+    {
+      headers: {
+        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120',
+      },
+    }
+  )
 }

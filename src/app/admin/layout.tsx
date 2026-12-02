@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import Link from 'next/link'
@@ -11,16 +11,9 @@ import { NavigationProgress } from '@/components/ui/NavigationProgress'
 const supabase = createClient()
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  const [loading, setLoading] = useState(true)
-  const [authorized, setAuthorized] = useState(false)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const router = useRouter()
   const pathname = usePathname()
-
-  useEffect(() => {
-    setAuthorized(true)
-    setLoading(false)
-  }, [])
 
   useEffect(() => {
     document.body.classList.add('hide-watermark')
@@ -32,17 +25,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const handleLogout = async () => {
     await supabase.auth.signOut()
     router.push('/login')
-  }
-
-  if (loading || !authorized) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-4 animate-fade-in">
-          <div className="w-12 h-12 border-[4px] border-dark/20 border-t-primary animate-spin" />
-          <span className="font-pixel text-sm text-dark/60 animate-pulse-soft">Loading...</span>
-        </div>
-      </div>
-    )
   }
 
   const menu = [

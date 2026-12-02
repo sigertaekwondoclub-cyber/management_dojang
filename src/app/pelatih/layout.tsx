@@ -11,17 +11,12 @@ import { NavigationProgress } from '@/components/ui/NavigationProgress'
 const supabase = createClient()
 
 export default function PelatihLayout({ children }: { children: React.ReactNode }) {
-  const [loading, setLoading] = useState(true)
-  const [authorized, setAuthorized] = useState(false)
   const [nama, setNama] = useState('')
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const router = useRouter()
   const pathname = usePathname()
 
   useEffect(() => {
-    setAuthorized(true)
-    setLoading(false)
-
     // Load name asynchronously without blocking the UI
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) {
@@ -47,17 +42,6 @@ export default function PelatihLayout({ children }: { children: React.ReactNode 
   const handleLogout = async () => {
     await supabase.auth.signOut()
     router.push('/login')
-  }
-
-  if (loading || !authorized) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-4 animate-fade-in">
-          <div className="w-12 h-12 border-[4px] border-dark/20 border-t-secondary animate-spin" />
-          <span className="font-pixel text-sm text-dark/60 animate-pulse-soft">Loading...</span>
-        </div>
-      </div>
-    )
   }
 
   const menu = [
