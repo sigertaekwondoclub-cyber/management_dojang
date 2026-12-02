@@ -11,6 +11,7 @@ import {
   saveBankReconciliation,
   getReconciliationHistory,
 } from '@/app/admin/keuangan/actions'
+import { parseBankMutationText, autoMatchBankMutations } from '@/lib/smart-ux'
 import type { RekonsiliasiBank } from '@/lib/types'
 
 interface TransaksiItem {
@@ -60,6 +61,13 @@ export function BankReconciliationTab({
   const [modalSaving, setModalSaving] = useState(false)
   const [modalError, setModalError] = useState('')
   const [toastMsg, setToastMsg] = useState('')
+
+  // Smart Auto-Match Mutasi Bank
+  const [showAutoMatch, setShowAutoMatch] = useState(false)
+  const [mutationRaw, setMutationRaw] = useState('')
+  const [autoMatchedIds, setAutoMatchedIds] = useState<string[]>([])
+  const [autoMatchInfo, setAutoMatchInfo] = useState('')
+  const [autoMatching, setAutoMatching] = useState(false)
 
   const showToast = (msg: string) => {
     setToastMsg(msg)
@@ -241,6 +249,83 @@ export function BankReconciliationTab({
           </div>
         </Card>
       </div>
+
+      {/* ── Smart Auto-Match Mutasi Bank ── */}
+      <Card className="border-2 border-dark bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-dark">⚡ Smart Auto-Match Mutasi Bank</h3>
+            <p className="text-xs text-dark/60">Tempel baris mutasi CSV/Excel (Tanggal, Keterangan, Nominal) untuk mencocokkan otomatis dengan transaksi belum ter-rekon.</p>
+          </div>
+          <Button
+            variant="secondary"
+            className="text-xs py-1.5 px-3"
+            onClick={() => setShowAutoMatch(prev => !prev)}
+          >
+            {showAutoMatch ? 'Tutup' : 'Buka Auto-Match'}
+          </Button>
+        </div>
+
+        {showAutoMatch && (
+          <div className="mt-4 pt-4 border-t border-dark/15 flex flex-col gap-3">
+            <textarea
+              rows={4}
+              value={mutationRaw}
+              onChange={e => setMutationRaw(e.target.value)}
+              placeholder={"Contoh format (pisahkan dengan koma, titik koma, atau tab):\n2026-12-01, Iuran Budi Santoso, 150000\n2026-12-02; Beli Target Pad; -250000"}
+              className="w-full border-2 border-dark rounded-xl p-3 text-xs font-mono bg-background focus:outline-none focus:ring-2 focus:ring-primary"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                className="text-xs py-2 px-4"
+                onClick={() => {
+                  const rows = parseBankMutationText(mutationRaw)
+                  if (rows.length === 0) {
+                    setAutoMatchInfo('Tidak ada baris mutasi valid yang terbaca. Pastikan ada nominal >= 1000.')
+                    setAutoMatchedIds([])
+                    return
+                  }
+                  const res = autoMatchBankMutations(rows, transaksiList)
+                  setAutoMatchedIds(res.matchedIds)
+                  setAutoMatchInfo(`Terbaca ${rows.length} mutasi → ${res.matchedCount} cocok otomatis, ${res.unmatchedMutations.length} belum cocok.`)
+                }}
+              >
+                🔍 Analisis & Cocokkan
+              </Button>
+              {autoMatchedIds.length > 0 && (
+                <Button
+                  variant="accent"
+                  className="text-xs py-2 px-4"
+                  disabled={autoMatching}
+                  onClick={async () => {
+                    setAutoMatching(true)
+                    const nextMap = { ...localReconciledMap }
+                    autoMatchedIds.forEach(id => { nextMap[id] = true })
+                    setLocalReconciledMap(nextMap)
+                    const res = await bulkMarkReconciled(autoMatchedIds)
+                    setAutoMatching(false)
+                    if (res.success) {
+                      showToast(`✅ ${autoMatchedIds.length} transaksi otomatis ditandai cocok!`)
+                      setAutoMatchedIds([])
+                      setMutationRaw('')
+                      setShowAutoMatch(false)
+                      await onRefresh()
+                    } else {
+                      showToast('❌ Gagal menyimpan hasil auto-match')
+                    }
+                  }}
+                >
+                  {autoMatching ? 'Menyimpan...' : `✅ Tandai ${autoMatchedIds.length} Transaksi Cocok`}
+                </Button>
+              )}
+              {autoMatchInfo && (
+                <span className="text-xs font-semibold text-dark/75">{autoMatchInfo}</span>
+              )}
+            </div>
+          </div>
+        )}
+      </Card>
 
       {/* ── Action Toolbar ── */}
       <Card className="flex flex-col sm:flex-row items-center justify-between gap-4">

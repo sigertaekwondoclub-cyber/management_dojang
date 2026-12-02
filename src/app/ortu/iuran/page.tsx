@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { useOrtuChild } from '@/context/OrtuChildContext'
+import { getJakartaDateParts } from '@/lib/utils'
 import type { Iuran } from '@/lib/types'
 
 type StatusBayar = 'belum_bayar' | 'menunggu_verifikasi' | 'lunas' | 'ditolak'
@@ -34,8 +35,11 @@ export default function OrtuIuranPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [uploading, setUploading] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [bundleUploading, setBundleUploading] = useState(false)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const bundleInputRef = useRef<HTMLInputElement | null>(null)
 
   const fetchData = useCallback(async () => {
     if (!activeChild?.id) {
@@ -111,6 +115,55 @@ export default function OrtuIuranPage() {
     if (file) handleUploadBukti(iuranId, file)
   }
 
+  const unpaidList = iuranList.filter(i => i.status_bayar === 'belum_bayar' || i.status_bayar === 'ditolak')
+  const selectedTotal = unpaidList
+    .filter(i => selectedIds.includes(i.id))
+    .reduce((acc, i) => acc + Number(i.nominal || 0), 0)
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+  }
+
+  const handleBundleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    const targetId = activeChild?.id || siswaId
+    if (!file || !targetId || selectedIds.length === 0) return
+
+    setBundleUploading(true)
+    setError(null)
+    setSuccessMsg(null)
+
+    const ext = file.name.split('.').pop()
+    const filePath = `${targetId}/bundle-${Date.now()}.${ext}`
+
+    const { error: uploadErr } = await supabase.storage
+      .from('bukti-transfer')
+      .upload(filePath, file, { upsert: true })
+
+    if (uploadErr) {
+      setError('Gagal upload bukti bundle: ' + uploadErr.message)
+      setBundleUploading(false)
+      return
+    }
+
+    const { error: updateErr } = await supabase
+      .from('iuran')
+      .update({
+        bukti_transfer_url: filePath,
+        status_bayar: 'menunggu_verifikasi',
+      })
+      .in('id', selectedIds)
+
+    if (updateErr) {
+      setError('Gagal update status bundle: ' + updateErr.message)
+    } else {
+      setSuccessMsg(`✅ Bukti transfer untuk ${selectedIds.length} tagihan berhasil dikirim! Menunggu verifikasi admin.`)
+      setSelectedIds([])
+      await fetchData()
+    }
+    setBundleUploading(false)
+  }
+
   // Group by tahun
   const groupedByTahun: Record<number, Iuran[]> = {}
   for (const i of iuranList) {
@@ -119,9 +172,9 @@ export default function OrtuIuranPage() {
   }
   const sortedTahun = Object.keys(groupedByTahun).map(Number).sort((a, b) => b - a)
 
-  // Statistik bulan ini
-  const now = new Date()
-  const iuranBulanIni = iuranList.find(i => i.bulan === now.getMonth() + 1 && i.tahun === now.getFullYear())
+  // Statistik bulan ini (WIB)
+  const { month: currMonth, year: currYear } = getJakartaDateParts()
+  const iuranBulanIni = iuranList.find(i => i.bulan === currMonth && i.tahun === currYear)
 
   return (
     <div className="max-w-2xl mx-auto flex flex-col gap-8">
@@ -149,7 +202,7 @@ export default function OrtuIuranPage() {
             <div>
               <p className="text-sm text-dark/60 font-sans">Status Iuran Bulan Ini</p>
               <h2 className="text-xl font-bold font-sans text-dark">
-                {BULAN_NAMES[now.getMonth() + 1]} {now.getFullYear()}
+                {BULAN_NAMES[currMonth]} {currYear}
               </h2>
               <p className="font-bold text-dark mt-1">{formatRupiah(iuranBulanIni.nominal)}</p>
             </div>
@@ -160,6 +213,44 @@ export default function OrtuIuranPage() {
               <p className="text-xs text-dark/60 font-sans text-right">
                 {STATUS_CONFIG[iuranBulanIni.status_bayar].desc}
               </p>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Bundle Payment Banner (muncul jika ada >= 2 tagihan belum lunas) */}
+      {unpaidList.length >= 2 && (
+        <Card className="border-2 border-dark bg-secondary/15">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="font-bold font-sans text-dark text-sm">⚡ Bayar Sekaligus (Bundle Payment)</h3>
+              <p className="text-xs text-dark/70 font-sans">
+                Centang beberapa tagihan di bawah untuk membayar dalam 1x transfer ({selectedIds.length} dipilih · Total: <b>{formatRupiah(selectedTotal)}</b>)
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSelectedIds(selectedIds.length === unpaidList.length ? [] : unpaidList.map(u => u.id))}
+                className="text-xs font-bold underline text-dark/75 hover:text-dark"
+              >
+                {selectedIds.length === unpaidList.length ? 'Batal Semua' : 'Pilih Semua'}
+              </button>
+              <input
+                ref={bundleInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                className="hidden"
+                onChange={handleBundleUpload}
+              />
+              <Button
+                variant="primary"
+                className="text-xs py-2 px-3"
+                disabled={selectedIds.length === 0 || bundleUploading}
+                onClick={() => bundleInputRef.current?.click()}
+              >
+                {bundleUploading ? '⏳ Mengupload...' : `📤 Upload 1 Bukti (${selectedIds.length})`}
+              </Button>
             </div>
           </div>
         </Card>
@@ -187,6 +278,15 @@ export default function OrtuIuranPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
+                        {canUpload && unpaidList.length >= 2 && (
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(iuran.id)}
+                            onChange={() => toggleSelectId(iuran.id)}
+                            className="w-4 h-4 accent-primary cursor-pointer"
+                            title="Pilih untuk bayar sekaligus"
+                          />
+                        )}
                         <h3 className="font-bold font-sans text-dark">{BULAN_NAMES[iuran.bulan]}</h3>
                         <Badge color={cfg.color}>{cfg.icon} {cfg.label}</Badge>
                       </div>

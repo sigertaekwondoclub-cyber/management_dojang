@@ -16,6 +16,7 @@ import {
   calculateDisciplineScore,
 } from '@/lib/athlete-stats'
 import { TestCalculatorModal } from '@/components/atlet/TestCalculatorModal'
+import { generateRaportFeedbackChips } from '@/lib/smart-ux'
 
 const supabase = createClient()
 
@@ -750,6 +751,26 @@ export default function PelatihRaportPage() {
                   onChange={(e) => setFormData({ ...formData, catatan_pelatih: e.target.value })}
                   className="border-2 border-dark rounded-xl p-3 text-xs font-sans bg-white text-dark focus:outline-none focus:ring-2 focus:ring-primary"
                 />
+                <div className="flex flex-wrap gap-1.5 mt-1">
+                  <span className="text-[10px] font-bold text-dark/50 self-center mr-1">⚡ Saran Cepat:</span>
+                  {generateRaportFeedbackChips(formData).map((chip, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() =>
+                        setFormData(prev => ({
+                          ...prev,
+                          catatan_pelatih: prev.catatan_pelatih
+                            ? `${prev.catatan_pelatih.trim()} ${chip}`
+                            : chip,
+                        }))
+                      }
+                      className="text-[11px] font-sans bg-background hover:bg-primary/30 border border-dark/30 rounded-full px-2.5 py-1 text-left transition-colors"
+                    >
+                      + {chip}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Action Buttons */}

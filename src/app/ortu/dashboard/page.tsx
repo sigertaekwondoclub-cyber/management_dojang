@@ -8,6 +8,8 @@ import Link from 'next/link'
 import { useOrtuChild } from '@/context/OrtuChildContext'
 import { getOrtuPesananTerbaruAction } from '@/app/ortu/merchant/actions'
 import { AthleteCard } from '@/components/atlet/AthleteCard'
+import { getJakartaDateParts } from '@/lib/utils'
+import { computeBeltReadiness } from '@/lib/smart-ux'
 import type { Siswa, Iuran, StatusPesanan, PenilaianAtlet } from '@/lib/types'
 
 const STATUS_CONFIG_PESANAN: Record<StatusPesanan, { label: string; color: 'primary' | 'secondary' | 'accent' | 'dark' }> = {
@@ -40,14 +42,7 @@ export default function OrtuDashboardPage() {
     }
     setLoading(true)
 
-    const now = new Date()
-    const bulan = now.getMonth() + 1
-    const tahun = now.getFullYear()
-    const today = now.toISOString().split('T')[0]
-
-    const startDate = `${tahun}-${String(bulan).padStart(2, '0')}-01`
-    const lastDay = new Date(tahun, bulan, 0).getDate()
-    const endDate = `${tahun}-${String(bulan).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+    const { month: bulan, year: tahun, isoDate: today, startOfMonth: startDate, endOfMonth: endDate } = getJakartaDateParts()
 
     // Fetch dashboard data in parallel
     const [
@@ -144,6 +139,24 @@ export default function OrtuDashboardPage() {
   const nextBelt = currentBeltIdx !== -1 && currentBeltIdx < SABUK_ORDER.length - 1 ? SABUK_ORDER[currentBeltIdx + 1] : 'Hitam (Max)'
   const progressBelt = currentBeltIdx !== -1 ? Math.round(((currentBeltIdx + 1) / SABUK_ORDER.length) * 100) : 100
 
+  const raportAvg = raportTerbaru
+    ? (raportTerbaru.ovr_score > 0
+        ? Number(raportTerbaru.ovr_score)
+        : (Number(raportTerbaru.skor_str || 0) +
+            Number(raportTerbaru.skor_agi || 0) +
+            Number(raportTerbaru.skor_flx || 0) +
+            Number(raportTerbaru.skor_sta || 0) +
+            Number(raportTerbaru.skor_tec || 0) +
+            Number(raportTerbaru.skor_dis || 0)) / 6)
+    : null
+
+  const beltReadiness = computeBeltReadiness({
+    hadirCount: kehadiran.hadir,
+    targetSesi: 8,
+    iuranLunas: iuran?.status_bayar === 'lunas',
+    raportAvg,
+  })
+
   return (
     <div className="flex flex-col gap-6 max-w-4xl mx-auto pb-10">
       <div>
@@ -221,6 +234,33 @@ export default function OrtuDashboardPage() {
           </Card>
         </div>
       </div>
+
+      {/* Pelacak Kesiapan Ujian Sabuk */}
+      <Card className="border-[3px] border-dark bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 className="font-pixel text-base text-dark">🎯 Kesiapan Ujian Sabuk ({nextBelt})</h3>
+            <p className="text-xs font-sans text-dark/60">Indikator otomatis berdasarkan kehadiran, iuran, dan evaluasi pelatih</p>
+          </div>
+          <Badge color={beltReadiness.percent >= 85 ? 'primary' : beltReadiness.percent >= 60 ? 'secondary' : 'accent'}>
+            {beltReadiness.percent}% · {beltReadiness.statusLabel}
+          </Badge>
+        </div>
+        <div className="h-3 bg-background border-[2px] border-dark overflow-hidden mb-3">
+          <div
+            className={`h-full transition-all duration-700 ${beltReadiness.percent >= 85 ? 'bg-primary' : beltReadiness.percent >= 60 ? 'bg-secondary' : 'bg-accent'}`}
+            style={{ width: `${Math.min(beltReadiness.percent, 100)}%` }}
+          />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {beltReadiness.checks.map((c, idx) => (
+            <div key={idx} className={`p-2.5 rounded-xl border-2 text-xs font-sans ${c.ok ? 'border-primary bg-primary/10' : 'border-dark/20 bg-background'}`}>
+              <div className="font-bold text-dark">{c.ok ? '✅' : '⏳'} {c.label}</div>
+              <div className="text-dark/70 mt-0.5">{c.detail}</div>
+            </div>
+          ))}
+        </div>
+      </Card>
 
       {/* Siger Athlete Card & Raport Highlight */}
       {raportTerbaru && (

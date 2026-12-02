@@ -6,6 +6,7 @@ const supabase = createClient()
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
+import { normalizePhone } from '@/lib/smart-ux'
 import type { PendaftaranSiswa } from '@/lib/types'
 
 type ModalState =
@@ -34,6 +35,7 @@ export default function PendaftaranAdminPage() {
   const [actionLoading, setActionLoading] = useState(false)
   const [alasanTolak, setAlasanTolak] = useState('')
   const [filterStatus, setFilterStatus] = useState<'pending' | 'diterima' | 'ditolak'>('pending')
+  const [siblingMap, setSiblingMap] = useState<Record<string, string[]>>({})
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
   const notify = (type: 'success' | 'error', text: string) => {
@@ -43,12 +45,28 @@ export default function PendaftaranAdminPage() {
 
   const fetchPendaftaran = useCallback(async () => {
     setLoading(true)
-    const { data } = await supabase
-      .from('pendaftaran_siswa')
-      .select('*, program_kelas(nama_program)')
-      .eq('status', filterStatus)
-      .order('tgl_daftar', { ascending: false })
+    const [{ data }, { data: siswaData }] = await Promise.all([
+      supabase
+        .from('pendaftaran_siswa')
+        .select('*, program_kelas(nama_program)')
+        .eq('status', filterStatus)
+        .order('tgl_daftar', { ascending: false }),
+      supabase
+        .from('siswa')
+        .select('nama, no_hp_ortu')
+        .eq('status_aktif', true),
+    ])
     if (data) setPendaftaran(data as PendaftaranSiswa[])
+    if (siswaData) {
+      const map: Record<string, string[]> = {}
+      for (const s of siswaData) {
+        const key = normalizePhone(s.no_hp_ortu)
+        if (!key) continue
+        if (!map[key]) map[key] = []
+        map[key].push(s.nama)
+      }
+      setSiblingMap(map)
+    }
     setLoading(false)
   }, [filterStatus])
 
@@ -206,6 +224,15 @@ export default function PendaftaranAdminPage() {
                   <span className="text-dark/50">No HP</span>
                   <span className="font-bold">{item.no_hp_ortu}</span>
                 </div>
+                {(() => {
+                  const matches = siblingMap[normalizePhone(item.no_hp_ortu)]
+                  if (!matches || matches.length === 0) return null
+                  return (
+                    <div className="p-2 rounded-lg bg-secondary/15 border border-secondary/40 text-xs font-semibold text-dark">
+                      👨‍👩‍👧 Terhubung keluarga: {matches.join(', ')}
+                    </div>
+                  )
+                })()}
                 {item.alamat && (
                   <div className="flex justify-between gap-2">
                     <span className="text-dark/50 shrink-0">Alamat</span>

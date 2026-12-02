@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import Link from 'next/link'
 import { Button } from '@/components/ui/Button'
 import { NavigationProgress } from '@/components/ui/NavigationProgress'
+import { CommandPalette } from '@/components/ui/CommandPalette'
 
 // Instance dibuat di luar komponen agar stabil dan tidak memicu re-auth
 const supabase = createClient()
@@ -76,6 +77,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
           <h2 className="text-base font-pixel text-dark leading-tight">Admin Panel</h2>
         </div>
+        <CommandPalette menu={menu} />
         <nav className="flex flex-col gap-1.5 flex-1 overflow-y-auto">
           {menu.map((item) => {
             const isActive = pathname === item.path || (item.path !== '/admin/dashboard' && pathname.startsWith(item.path))

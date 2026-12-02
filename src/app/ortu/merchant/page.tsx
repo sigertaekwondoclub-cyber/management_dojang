@@ -7,6 +7,8 @@ import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { useKeranjang } from '@/context/KeranjangContext'
+import { useOrtuChild } from '@/context/OrtuChildContext'
+import { recommendMerchantSize } from '@/lib/smart-ux'
 import type { ProdukMerchant, ProdukVarian, KategoriMerchant } from '@/lib/types'
 
 const supabase = createClient()
@@ -24,6 +26,7 @@ export default function OrtuMerchantPage() {
   const [qty, setQty] = useState<Record<string, number>>({})
   const [addedIds, setAddedIds] = useState<string[]>([])
   const { tambahItem, totalItem } = useKeranjang()
+  const { activeChild } = useOrtuChild()
 
   const fetchProduk = useCallback(async () => {
     setLoading(true)
@@ -144,6 +147,26 @@ export default function OrtuMerchantPage() {
                     )}
                   </div>
                   <p className="text-primary font-bold">{formatRupiah(p.harga)}</p>
+
+                  {(() => {
+                    if (!activeChild || p.kategori === 'Aksesoris') return null
+                    const rec = recommendMerchantSize(activeChild.berat_badan, activeChild.tgl_lahir, varianList)
+                    if (!rec) return null
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (rec.matchedVarianId) {
+                            setSelectedVarian(prev => ({ ...prev, [p.id]: rec.matchedVarianId! }))
+                          }
+                        }}
+                        className="text-left text-[11px] font-sans font-semibold bg-primary/20 hover:bg-primary/35 border border-dark/30 rounded-lg px-2 py-1 text-dark transition-colors"
+                        title={rec.matchedVarianId ? 'Klik untuk pilih ukuran rekomendasi ini' : 'Perkiraan ukuran berdasarkan data atlet'}
+                      >
+                        ✨ Saran {activeChild.nama.split(' ')[0]}: <b>{rec.label}</b>
+                      </button>
+                    )
+                  })()}
 
                   <select
                     className="w-full border-2 border-dark rounded-lg px-2 py-1.5 text-sm font-sans text-dark bg-white focus:outline-none"

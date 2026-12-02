@@ -4,6 +4,8 @@ import { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Card } from '@/components/ui/Card'
 import Link from 'next/link'
+import { getJakartaDateParts } from '@/lib/utils'
+import { normalizePhone } from '@/lib/smart-ux'
 
 function formatRupiah(n: number) {
   return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n)
@@ -21,7 +23,7 @@ export default function PelatihDashboardPage() {
   
   // Widget baru states
   const [kehadiranKelas, setKehadiranKelas] = useState<{ kelas: string; pct: number; total: number; hadir: number }[]>([])
-  const [alphaWarning, setAlphaWarning] = useState<{ nama: string; count: number }[]>([])
+  const [alphaWarning, setAlphaWarning] = useState<{ nama: string; count: number; noHpOrtu?: string }[]>([])
   const [riwayatHonor, setRiwayatHonor] = useState<{ bulan: number; tahun: number; total_payout: number; status_dibayar: boolean }[]>([])
 
   const supabase = createClient()
@@ -37,12 +39,7 @@ export default function PelatihDashboardPage() {
     const { data: pData } = await supabase.from('pelatih').select('nama, id').eq('id', profile.pelatih_id).single()
     if (pData) setPelatihInfo(pData)
 
-    const now = new Date()
-    const bulan = now.getMonth() + 1
-    const tahun = now.getFullYear()
-
-    const startDate = `${tahun}-${String(bulan).padStart(2, '0')}-01`
-    const endDate = new Date(tahun, bulan, 0).toLocaleDateString('sv-SE')
+    const { month: bulan, year: tahun, startOfMonth: startDate, endOfMonth: endDate } = getJakartaDateParts()
 
     // Cek snapshot payroll_runs resmi untuk bulan/tahun ini
     const { data: runData } = await supabase
@@ -145,7 +142,7 @@ export default function PelatihDashboardPage() {
       supabase.from('absensi_pelatih').select('pelatih_id').gte('tgl', startDate).lte('tgl', endDate),
       supabase.from('ujian_sabuk').select('id').is('hasil', null),
       supabase.from('absensi_siswa').select('kelas, status_hadir').eq('pelatih_id_pengajar', profile.pelatih_id).gte('tgl', startDate).lte('tgl', endDate),
-      supabase.from('absensi_siswa').select('siswa_id, status_hadir, siswa:siswa_id(nama)').eq('pelatih_id_pengajar', profile.pelatih_id).eq('status_hadir', 'alpha').gte('tgl', startDate).lte('tgl', endDate),
+      supabase.from('absensi_siswa').select('siswa_id, status_hadir, siswa:siswa_id(nama, no_hp_ortu)').eq('pelatih_id_pengajar', profile.pelatih_id).eq('status_hadir', 'alpha').gte('tgl', startDate).lte('tgl', endDate),
       supabase.from('payroll_details').select('total_payout, status_dibayar, payroll_runs(bulan, tahun)').eq('pelatih_id', profile.pelatih_id).order('created_at', { ascending: false }).limit(3)
     ])
 
@@ -174,16 +171,22 @@ export default function PelatihDashboardPage() {
       pct: v.total > 0 ? Math.round((v.hadir / v.total) * 100) : 0,
     })).sort((a, b) => b.total - a.total))
 
-    // ── Widget 2: Alpha Warning ──
-    const alphaMap: Record<string, { nama: string; count: number }> = {}
+    // ── Widget 2: Alpha Warning & Churn Alert ──
+    const alphaMap: Record<string, { nama: string; count: number; noHpOrtu?: string }> = {}
     ;(alphaSiswaResult.data || []).forEach((r: any) => {
       const sId = r.siswa_id
-      if (!alphaMap[sId]) alphaMap[sId] = { nama: (r.siswa as any)?.nama || '-', count: 0 }
+      if (!alphaMap[sId]) {
+        alphaMap[sId] = {
+          nama: (r.siswa as any)?.nama || '-',
+          count: 0,
+          noHpOrtu: (r.siswa as any)?.no_hp_ortu || '',
+        }
+      }
       alphaMap[sId].count++
     })
     setAlphaWarning(
       Object.entries(alphaMap)
-        .map(([_, v]) => ({ nama: v.nama, count: v.count }))
+        .map(([_, v]) => ({ nama: v.nama, count: v.count, noHpOrtu: v.noHpOrtu }))
         .sort((a, b) => b.count - a.count)
         .slice(0, 5)
     )
@@ -313,15 +316,34 @@ export default function PelatihDashboardPage() {
             </div>
           ) : (
             <div className="flex flex-col gap-2">
-              {alphaWarning.map((s, idx) => (
-                <div key={idx} className="flex items-center justify-between p-3 bg-background border-2 border-dark/10 rounded-xl hover:border-dark/30 transition-colors">
-                  <div className="flex items-center gap-3">
-                    <span className="font-bold text-sm text-dark/40 font-mono">#{idx+1}</span>
-                    <span className="font-bold text-dark text-sm font-sans">{s.nama}</span>
+              {alphaWarning.map((s, idx) => {
+                const waPhone = normalizePhone(s.noHpOrtu)
+                const waText = encodeURIComponent(
+                  `Halo Bapak/Ibu, kami dari tim pelatih Siger Taekwondo Club ingin menanyakan kabar ananda ${s.nama} yang tercatat belum hadir latihan beberapa kali bulan ini. Semoga sehat selalu dan ditunggu kehadirannya di latihan berikutnya!`
+                )
+                return (
+                  <div key={idx} className="flex items-center justify-between gap-2 p-3 bg-background border-2 border-dark/10 rounded-xl hover:border-dark/30 transition-colors">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="font-bold text-sm text-dark/40 font-mono">#{idx+1}</span>
+                      <span className="font-bold text-dark text-sm font-sans truncate">{s.nama}</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs font-bold text-accent font-sans">{s.count}× Alpha</span>
+                      {waPhone && (
+                        <a
+                          href={`https://wa.me/${waPhone}?text=${waText}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] font-bold bg-primary border border-dark px-2 py-1 rounded-lg hover:shadow-brutal transition-all"
+                          title="Sapa orang tua via WhatsApp"
+                        >
+                          💬 Sapa WA
+                        </a>
+                      )}
+                    </div>
                   </div>
-                  <span className="text-sm font-bold text-accent font-sans">{s.count}× Alpha</span>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </Card>

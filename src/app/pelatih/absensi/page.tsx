@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { BarcodeScanner } from '@/components/ui/BarcodeScanner'
 import { filterSiswaByKelas, isSiswaEligibleForKelas } from '@/lib/absensi'
+import { getJakartaDateParts } from '@/lib/utils'
 import type { Siswa, Profile } from '@/lib/types'
 
 type StatusHadir = 'hadir' | 'izin' | 'sakit' | 'alpha'
@@ -40,7 +41,7 @@ export default function PelatihAbsensiPage() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [pelatihId, setPelatihId] = useState<string | null>(null)
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = getJakartaDateParts().isoDate
   const [tanggal, setTanggal] = useState(today)
   const [kelas, setKelas] = useState('Umum')
   const [mode, setMode] = useState<Mode>('manual')
@@ -198,7 +199,27 @@ export default function PelatihAbsensiPage() {
   }
 
   // ── MODE SCAN: Handling ──────────────────────────────────
+  const playScanBeep = (ok: boolean) => {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.value = ok ? 880 : 300
+      gain.gain.value = 0.08
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start()
+      osc.stop(ctx.currentTime + (ok ? 0.12 : 0.22))
+    } catch {
+      // Ignore audio errors on restricted browsers
+    }
+  }
+
   const showScanFeedback = (type: 'success' | 'error' | 'dup', msg: string) => {
+    playScanBeep(type === 'success')
     if (scanFeedbackTimer.current) clearTimeout(scanFeedbackTimer.current)
     setScanFeedback({ type, msg })
     scanFeedbackTimer.current = setTimeout(() => setScanFeedback(null), 3000)
@@ -401,9 +422,23 @@ export default function PelatihAbsensiPage() {
                 — Kelas {kelas} · {tanggalFormatted}
               </span>
             </h2>
-            <span className="text-sm font-bold text-dark/50 bg-white border-2 border-dark px-3 py-1 rounded-full">
-              {siswaList.length} siswa
-            </span>
+            <div className="flex items-center gap-2">
+              {siswaList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSiswaList(prev => prev.map(s => ({ ...s, status: 'hadir' })))
+                    setSavedOk(false)
+                  }}
+                  className="text-xs font-bold bg-primary border-2 border-dark px-3 py-1 rounded-full hover:shadow-brutal transition-all"
+                >
+                  ✅ Semua Hadir
+                </button>
+              )}
+              <span className="text-sm font-bold text-dark/50 bg-white border-2 border-dark px-3 py-1 rounded-full">
+                {siswaList.length} siswa
+              </span>
+            </div>
           </div>
 
           {siswaList.length === 0 ? (
